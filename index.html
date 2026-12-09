@@ -196,6 +196,8 @@ function genreList(a) {
 
 const genres = [...new Set(ALBUMS.flatMap(genreList))].sort();
 genres.forEach(g => { const o = el("option", null, g); o.value = g; $("genre").appendChild(o); });
+document.querySelectorAll("#genre option, #linkf option, #photof option, #groupf option")
+  .forEach(o => { o.dataset.label = o.textContent; });
 
 /* Paint a cover image (or a text placeholder) into a box. */
 function paintCover(box, a) {
@@ -231,6 +233,7 @@ function refreshAfterEdit(a) {
   (a._tiles || []).forEach(t => { paintCover(t.cover, a); if (t.need) t.need.hidden = a.own; });
   if (current === a) { renderGallery(a); renderEdit(a); }
   updateCount();
+  updateOptionCounts();
 }
 function say(a, msg, ms) {
   const st = document.querySelector("#m-edit .st");
@@ -335,21 +338,43 @@ function section(gname, key, items) {
   return sec;
 }
 
+const linkOk = (a, v) => v === "" || (v === "any" && !!(a.spotify_url || a.apple_url)) ||
+  (v === "spotify" && !!a.spotify_url) || (v === "apple" && !!a.apple_url) ||
+  (v === "none" && !(a.spotify_url || a.apple_url));
+const photoOk = (a, v) => v === "" || (v === "missing" && !a.own) || (v === "has" && a.own);
+const readFilters = () => ({ q: $("q").value.trim().toLowerCase(), g: $("genre").value,
+                             lf: $("linkf").value, pf: $("photof").value });
+// `skip` leaves one filter out, so an option's count shows what picking it would give right now.
+function passes(a, f, skip) {
+  if (f.q && !(a.artist + " " + a.title + " " + a.genres + " " + a.styles).toLowerCase().includes(f.q)) return false;
+  if (skip !== "g" && f.g && !genreList(a).includes(f.g)) return false;
+  if (skip !== "lf" && !linkOk(a, f.lf)) return false;
+  if (skip !== "pf" && !photoOk(a, f.pf)) return false;
+  return true;
+}
+function updateOptionCounts() {
+  const f = readFilters();
+  const fill = (id, skip, test) => {
+    for (const o of $(id).options) {
+      const n = ALBUMS.filter(a => passes(a, f, skip) && test(a, o.value)).length;
+      o.textContent = o.dataset.label + " (" + n + ")";
+    }
+  };
+  fill("genre", "g", (a, v) => !v || genreList(a).includes(v));
+  fill("linkf", "lf", linkOk);
+  fill("photof", "pf", photoOk);
+  const list = ALBUMS.filter(a => passes(a, f));
+  for (const o of $("groupf").options) {
+    if (!o.value) continue;
+    const n = new Set(list.flatMap(GROUPS[o.value])).size;
+    o.textContent = o.dataset.label + " (" + n + (n === 1 ? " group)" : " groups)");
+  }
+}
+
 function render() {
-  const q = $("q").value.trim().toLowerCase();
-  const g = $("genre").value, lf = $("linkf").value, pf = $("photof").value, s = $("sort").value;
+  const s = $("sort").value;
   const gsel = $("groupf").value;
-  const list = ALBUMS.filter(a => {
-    if (q && !(a.artist + " " + a.title + " " + a.genres + " " + a.styles).toLowerCase().includes(q)) return false;
-    if (g && !genreList(a).includes(g)) return false;
-    if (lf === "any" && !(a.spotify_url || a.apple_url)) return false;
-    if (lf === "spotify" && !a.spotify_url) return false;
-    if (lf === "apple" && !a.apple_url) return false;
-    if (lf === "none" && (a.spotify_url || a.apple_url)) return false;
-    if (pf === "missing" && a.own) return false;
-    if (pf === "has" && !a.own) return false;
-    return true;
-  });
+  const list = ALBUMS.filter(a => passes(a, readFilters()));
   const cmp = {
     artist: (x, y) => x.artist.localeCompare(y.artist) || (x.year || 0) - (y.year || 0),
     title: (x, y) => x.title.localeCompare(y.title),
@@ -387,6 +412,7 @@ function render() {
   shown = list.length;
   $("empty").hidden = list.length > 0;
   updateCount();
+  updateOptionCounts();
 }
 function updateCount() {
   const own = ALBUMS.filter(a => a.own).length;
